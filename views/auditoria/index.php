@@ -1,8 +1,8 @@
 <div class="encabezado-seccion" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px;">
     <div>
-        <h2 style="margin-bottom: 5px;">Auditoría: Precisión por Líneas</h2>
+        <h2 style="margin-bottom: 5px;">Auditoría: Precisión de Facturación</h2>
         <p style="color: #64748b; margin: 0; font-size: 1.1rem;">
-            Analiza el solapamiento exacto de cada línea trabajada frente a las facturadas.
+            Analiza si el volumen de horas reportadas por los empleados cuadra exactamente con el facturado.
         </p>
     </div>
 </div>
@@ -18,7 +18,7 @@
                 <input type="date" name="fecha_inicio" value="<?php echo htmlspecialchars($fechaInicio); ?>">
                 <label>Hasta:</label>
                 <input type="date" name="fecha_fin" value="<?php echo htmlspecialchars($fechaFin); ?>">
-                <button type="submit" class="btn-secundario"><i class="fa-solid fa-microscope"></i> &nbsp;Analizar Líneas</button>
+                <button type="submit" class="btn-secundario"><i class="fa-solid fa-microscope"></i> &nbsp;Auditar Horas</button>
             </div>
         </div>
     </form>
@@ -29,7 +29,7 @@
     <div style="background: #ecfdf5; border: 1px solid #10b981; border-radius: 12px; padding: 40px; text-align: center; color: #047857;">
         <i class="fa-solid fa-list-check" style="font-size: 3rem; margin-bottom: 15px;"></i>
         <h3>¡Auditoría Limpia!</h3>
-        <p>No hay ni un minuto de descuadre. Todas las líneas de los Partes tienen su reflejo exacto en los Albaranes.</p>
+        <p>No hay ni un minuto de descuadre. La duración de las líneas en los Partes cuadra a la perfección con la facturación de los Albaranes.</p>
     </div>
 <?php else: ?>
     <div class="alertas-grid">
@@ -46,14 +46,14 @@
                     <p style="font-size: 13px;"><?php echo htmlspecialchars($inc['razon']); ?></p>
                 </div>
 
-                <!-- IDENTIFICADOR EXACTO DE LA LÍNEA Y TIEMPO PENDIENTE -->
+                <!-- IDENTIFICADOR DE LÍNEA Y TIEMPO PENDIENTE -->
                 <div class="linea-conflicto <?php echo $inc['tipo']; ?>">
                     <div class="conflicto-datos">
                         <span class="detalle"><i class="fa-solid fa-briefcase"></i> <?php echo htmlspecialchars($inc['linea_detalle']); ?></span>
-                        <span class="horario"><i class="fa-regular fa-clock"></i> <?php echo $inc['linea_horario']; ?> <small style="color: #94a3b8; font-weight: normal;">(Línea original: <?php echo $inc['total_original']; ?>)</small></span>
+                        <span class="horario"><i class="fa-solid fa-stopwatch"></i> <?php echo $inc['linea_horario']; ?> <small style="color: #94a3b8; font-weight: normal;">(Línea: <?php echo $inc['total_original']; ?>)</small></span>
                     </div>
                     <div class="conflicto-pendiente <?php echo $inc['tipo']; ?>">
-                        <strong><?php echo $inc['pendiente']; ?> Pendiente</strong>
+                        <strong>Descuadre: <?php echo $inc['pendiente']; ?></strong>
                     </div>
                 </div>
 
@@ -93,7 +93,6 @@
     .alerta-datos { display: flex; flex-direction: column; gap: 8px; font-size: 0.95rem; color: #334155; font-weight: 500; margin-bottom: 15px; }
     .alerta-datos i { width: 20px; color: #94a3b8; text-align: center; margin-right: 5px; }
 
-    /* NUEVA SECCIÓN DE LÍNEA EXACTA */
     .linea-conflicto { display: flex; justify-content: space-between; align-items: center; padding: 12px 15px; border-radius: 6px; margin-bottom: 10px; border: 1px solid transparent; }
     .linea-conflicto.warning { background-color: #fffbeb; border-color: #fde68a; }
     .linea-conflicto.danger { background-color: #fef2f2; border-color: #fecaca; }

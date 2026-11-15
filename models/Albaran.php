@@ -67,11 +67,6 @@ class Albaran
     }
 
     // ====================================================
-    // GUARDAR ALBARÁN Y SUS LÍNEAS (TRANSACCIÓN)
-    // ====================================================
-    
-
-    // ====================================================
     // OBTENER UN ALBARÁN Y SUS LÍNEAS POR ID
     // ====================================================
     public function obtenerPorId($idAlbaran, $idEmpresa)
@@ -93,6 +88,7 @@ class Albaran
 
     public function obtenerLineas($idAlbaran, $idEmpresa)
     {
+        // Ya no traemos horaDesde ni horaHasta, traemos duracion
         $sql = "SELECT l.*, e.nombre as empNombre, e.apellido1 as empApellido 
                 FROM lineasAlbaran l
                 LEFT JOIN Empleados e ON l.idEmpleado = e.id
@@ -107,11 +103,7 @@ class Albaran
         return [];
     }
 
-
-    // VALIDACIONES
-    
-
-   // ====================================================
+    // ====================================================
     // GUARDAR ALBARÁN Y SUS LÍNEAS + MATERIALES (ESTRICTO)
     // ====================================================
     public function guardarAlbaranCompleto($cabecera, $lineas, $materiales = [])
@@ -129,9 +121,9 @@ class Albaran
 
             $idAlbaran = $this->conexion->insert_id;
 
-            // 2. Líneas de Empleados
+            // 2. Líneas de Empleados (Cambiado a 'duracion')
             if (!empty($lineas)) {
-                $sqlLinea = "INSERT INTO lineasAlbaran (idAlbaran, idEmpleado, horaDesde, horaHasta, categoriaProfesional, vehiculoUtilizado, importe, idUsuario, idEmpresa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                $sqlLinea = "INSERT INTO lineasAlbaran (idAlbaran, idEmpleado, duracion, categoriaProfesional, vehiculoUtilizado, importe, idUsuario, idEmpresa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
                 $stmtLinea = $this->conexion->prepare($sqlLinea);
                 if (!$stmtLinea) throw new Exception("Error SQL Líneas: " . $this->conexion->error);
                 
@@ -139,7 +131,10 @@ class Albaran
                     $vehiculo = !empty($linea['vehiculoUtilizado']) ? $linea['vehiculoUtilizado'] : null;
                     $importe = !empty($linea['importe']) ? $linea['importe'] : null;
                     
-                    $stmtLinea->bind_param("iisssssii", $idAlbaran, $linea['idEmpleado'], $linea['horaDesde'], $linea['horaHasta'], $linea['categoriaProfesional'], $vehiculo, $importe, $cabecera['idUsuario'], $cabecera['idEmpresa']);
+                    // Asegurar formato si vienen solo 5 caracteres desde el form type="time" (ej. "02:30" a "02:30:00")
+                    $duracionFinal = strlen($linea['duracion']) === 5 ? $linea['duracion'] . ':00' : $linea['duracion'];
+                    
+                    $stmtLinea->bind_param("iissssii", $idAlbaran, $linea['idEmpleado'], $duracionFinal, $linea['categoriaProfesional'], $vehiculo, $importe, $cabecera['idUsuario'], $cabecera['idEmpresa']);
                     if (!$stmtLinea->execute()) throw new Exception("Error BD (Línea Empleado): " . $stmtLinea->error);
                 }
             }
@@ -171,7 +166,7 @@ class Albaran
             return $idAlbaran; 
         } catch (Exception $e) {
             $this->conexion->rollback();
-            return $e->getMessage(); // Devuelve el error exacto al Controlador
+            return $e->getMessage(); 
         }
     }
 
@@ -198,7 +193,7 @@ class Albaran
             if (!$stmtDelete->execute()) throw new Exception("Error BD borrando Empleados: " . $stmtDelete->error);
 
             if (!empty($lineas)) {
-                $sqlLinea = "INSERT INTO lineasAlbaran (idAlbaran, idEmpleado, horaDesde, horaHasta, categoriaProfesional, vehiculoUtilizado, importe, idUsuario, idEmpresa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                $sqlLinea = "INSERT INTO lineasAlbaran (idAlbaran, idEmpleado, duracion, categoriaProfesional, vehiculoUtilizado, importe, idUsuario, idEmpresa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
                 $stmtLinea = $this->conexion->prepare($sqlLinea);
                 if (!$stmtLinea) throw new Exception("Error SQL insertar Empleados: " . $this->conexion->error);
                 
@@ -206,7 +201,10 @@ class Albaran
                     $vehiculo = !empty($linea['vehiculoUtilizado']) ? $linea['vehiculoUtilizado'] : null;
                     $importe = !empty($linea['importe']) ? $linea['importe'] : null;
                     
-                    $stmtLinea->bind_param("iisssssii", $idAlbaran, $linea['idEmpleado'], $linea['horaDesde'], $linea['horaHasta'], $linea['categoriaProfesional'], $vehiculo, $importe, $cabecera['idUsuario'], $cabecera['idEmpresa']);
+                    // Asegurar formato
+                    $duracionFinal = strlen($linea['duracion']) === 5 ? $linea['duracion'] . ':00' : $linea['duracion'];
+                    
+                    $stmtLinea->bind_param("iissssii", $idAlbaran, $linea['idEmpleado'], $duracionFinal, $linea['categoriaProfesional'], $vehiculo, $importe, $cabecera['idUsuario'], $cabecera['idEmpresa']);
                     if (!$stmtLinea->execute()) throw new Exception("Error BD insertando Empleado: " . $stmtLinea->error);
                 }
             }
@@ -247,16 +245,21 @@ class Albaran
             return $e->getMessage();
         }
     }
+
     // ==========================================
-    // ELIMINAR ALBARÁN COMPLETO
-    // ==========================================
-   // ==========================================
     // ELIMINAR ALBARÁN COMPLETO (MODELO - ESTRICTO)
     // ==========================================
     public function eliminar($idAlbaran, $idEmpresa) {
         $this->conexion->begin_transaction();
         try {
-            // 1. Borramos primero las líneas dependientes
+            // 1. Borramos primero las líneas dependientes (materiales y empleados)
+            $sqlDeleteMat = "DELETE FROM lineasAlbaranMateriales WHERE idAlbaran = ? AND idEmpresa = ?";
+            $stmtMat = $this->conexion->prepare($sqlDeleteMat);
+            if ($stmtMat) {
+                $stmtMat->bind_param("ii", $idAlbaran, $idEmpresa);
+                $stmtMat->execute();
+            }
+            
             $sqlDeleteLineas = "DELETE FROM lineasAlbaran WHERE idAlbaran = ? AND idEmpresa = ?";
             $stmtLineas = $this->conexion->prepare($sqlDeleteLineas);
             
@@ -292,7 +295,8 @@ class Albaran
             return $e->getMessage();
         }
     }
-// ====================================================
+
+    // ====================================================
     // CONSULTAR MATERIALES POR ALBARÁN
     // ====================================================
     public function obtenerMateriales($idAlbaran, $idEmpresa)
@@ -308,4 +312,3 @@ class Albaran
     }
     
 } // <-- Fin de la clase Albaran
-

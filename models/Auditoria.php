@@ -30,7 +30,7 @@ class Auditoria {
                     la.idLinea, a.id as idDocumento, a.numAlbaran, a.fecha, 
                     la.idEmpleado, emp.nombre, emp.apellido1, 
                     a.idCliente, cli.razonSocial as cliente, 
-                    la.horaDesde, la.horaHasta,
+                    la.duracion,
                     la.categoriaProfesional, la.vehiculoUtilizado
                 FROM Albaranes a 
                 JOIN lineasAlbaran la ON a.id = la.idAlbaran 

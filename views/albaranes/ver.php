@@ -5,15 +5,12 @@
 $totalEmpleados = 0;
 if (!empty($lineas)) {
     foreach ($lineas as &$linea) {
-        $ini = strtotime($linea['horaDesde']);
-        $fin = strtotime($linea['horaHasta']);
+        $duracionStr = $linea['duracion'] ?? '00:00:00';
+        $partesTiempo = explode(':', $duracionStr);
+        $h = isset($partesTiempo[0]) ? (int)$partesTiempo[0] : 0;
+        $m = isset($partesTiempo[1]) ? (int)$partesTiempo[1] : 0;
         
-        // Si la hora de fin es menor que la de inicio, es que ha cruzado la medianoche
-        if ($fin < $ini) {
-            $fin += 86400; 
-        }
-        
-        $horasTrabajadas = ($fin - $ini) / 3600;
+        $horasTrabajadas = $h + ($m / 60);
         $precioHora = (float)($linea['importe'] ?? 0);
         $totalLinea = $horasTrabajadas * $precioHora;
         
@@ -67,7 +64,7 @@ $granTotal = $totalEmpleados + $totalMateriales;
                 </div>
                 <div>
                     <strong style="color: #475569; font-size: 0.85rem; display: block; margin-bottom: 5px;">Centro de Trabajo</strong>
-                    <p style="margin: 0; font-size: 1.1rem;"><?php echo htmlspecialchars($albaran['nombreCentro'] . " (".$albaran['poblado'].")"); ?></p>
+                    <p style="margin: 0; font-size: 1.1rem;"><?php echo htmlspecialchars($albaran['nombreCentro'] . (!empty($albaran['poblado']) ? " (".$albaran['poblado'].")" : "")); ?></p>
                 </div>
             </div>
             
@@ -89,7 +86,7 @@ $granTotal = $totalEmpleados + $totalMateriales;
                     <thead style="background: #f1f5f9; border-bottom: 2px solid #e2e8f0;">
                         <tr>
                             <th style="padding: 12px; text-align: left; color: #475569;">Empleado</th>
-                            <th style="padding: 12px; text-align: left; color: #475569;">Horario</th>
+                            <th style="padding: 12px; text-align: left; color: #475569;">Duración</th>
                             <th style="padding: 12px; text-align: left; color: #475569;">Categoría / Vehículo</th>
                             <th style="padding: 12px; text-align: right; color: #475569;">Precio/Hora</th>
                             <th style="padding: 12px; text-align: right; color: #475569;">Total Línea</th>
@@ -104,7 +101,7 @@ $granTotal = $totalEmpleados + $totalMateriales;
                                     </td>
                                     <td style="padding: 12px;">
                                         <i class="fa-regular fa-clock" style="color: #64748b; margin-right: 5px;"></i>
-                                        <?php echo substr($linea['horaDesde'], 0, 5); ?> - <?php echo substr($linea['horaHasta'], 0, 5); ?>
+                                        <?php echo substr($linea['duracion'], 0, 5); ?> h
                                         <small style="color: #64748b; margin-left: 5px; font-weight: bold;">(<?php echo number_format($linea['horasCalculadas'], 2, ',', '.'); ?>h)</small>
                                     </td>
                                     <td style="padding: 12px; text-transform: capitalize;">

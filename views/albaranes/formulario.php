@@ -1,7 +1,5 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+if (session_status() === PHP_SESSION_NONE) { session_start(); }
 $mensaje_error = $_SESSION['error_guardado'] ?? null;
 unset($_SESSION['error_guardado']);
 
@@ -12,6 +10,21 @@ $tituloPantalla = $esEdicion ? 'Editar Albarán: ' . htmlspecialchars($albaran['
 $accionFormulario = $esEdicion ? 'actualizar' : 'guardar';
 $iconoBoton = $esEdicion ? 'fa-arrows-rotate' : 'fa-floppy-disk';
 $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
+
+// LÓGICA SEGURA: Preparamos el formato Dirección (Localidad) solo si estamos editando y existen datos
+$centros_actuales = $centros_actuales ?? [];
+$nombreCentroMostrar = $albaran['nombreCentro'] ?? '';
+
+if ($esEdicion && !empty($albaran['idCentro']) && !empty($centros_actuales)) {
+    foreach ($centros_actuales as $cen) {
+        if ($cen['id'] == $albaran['idCentro']) {
+            $dir = !empty($cen['direccion']) ? $cen['direccion'] : (!empty($cen['denominacion']) ? $cen['denominacion'] : $nombreCentroMostrar);
+            $pob = $cen['poblado'] ?? '';
+            $nombreCentroMostrar = !empty($pob) ? $dir . ' (' . $pob . ')' : $dir;
+            break;
+        }
+    }
+}
 ?>
 
 <div class="contenedor-albaran">
@@ -67,10 +80,8 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                 <div class="form-group">
                     <label>Centro de Trabajo</label>
                     <div class="input-con-boton">
-                        <input type="hidden" name="idCentro" id="idCentroInput" value="<?php echo $albaran['idCentro'] ?? ''; ?>">
-                        <input type="text" name="nombreCentro" id="nombreCentroInput"
-                            value="<?php echo htmlspecialchars(!empty($albaran['nombreCentro']) ? $albaran['nombreCentro'] . (!empty($albaran['poblado']) ? ' (' . $albaran['poblado'] . ')' : '') : ''); ?>"
-                            placeholder="Seleccione primero un cliente..." readonly>
+                        <input type="hidden" name="idCentro" id="idCentroInput" value="<?php echo htmlspecialchars($albaran['idCentro'] ?? ''); ?>">
+                        <input type="text" name="nombreCentro" id="nombreCentroInput" value="<?php echo htmlspecialchars($nombreCentroMostrar); ?>" placeholder="Seleccione primero un cliente..." readonly>
                         <button type="button" id="btnBuscarCentro" class="btn-secundario btn-icono" onclick="abrirModal('modalCentros')" <?php echo empty($albaran['idCliente']) ? 'disabled' : ''; ?>>
                             <i class="fa-solid fa-location-dot"></i> Buscar
                         </button>
@@ -96,8 +107,7 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                 <thead>
                     <tr>
                         <th>Empleado</th>
-                        <th>Hora Desde</th>
-                        <th>Hora Hasta</th>
+                        <th>Duración</th>
                         <th>Categoría / Puesto</th>
                         <th>Vehículo (Maquinistas)</th>
                         <th style="width: 110px;">Precio/Hora (€)</th>
@@ -111,9 +121,7 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                     if (!empty($lineas)):
                         foreach ($lineas as $idFila => $l):
                             $idFila = is_numeric($idFila) ? (int)$idFila : ++$maxIdFila;
-                            if ($idFila > $maxIdFila) {
-                                $maxIdFila = $idFila;
-                            }
+                            if ($idFila > $maxIdFila) { $maxIdFila = $idFila; }
 
                             $nombreEmpleadoMostrado = $l['empNombreCompleto'] ?? trim(($l['empNombre'] ?? '') . ' ' . ($l['empApellido'] ?? ''));
 
@@ -121,17 +129,18 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                             if (!empty($l['vehiculoUtilizado'])) {
                                 foreach ($vehiculos_precio_hora as $veh) {
                                     if (trim($veh['denominacion']) == trim($l['vehiculoUtilizado'])) {
-                                        $nombreVehiculoCargado = htmlspecialchars($veh['denominacion']);
-                                        break;
+                                        $nombreVehiculoCargado = htmlspecialchars($veh['denominacion']); break;
                                     }
                                 }
                             }
 
-                            // Calcular el total de la línea para inicializar la vista correctamente
-                            $ini = strtotime($l['horaDesde']);
-                            $fin = strtotime($l['horaHasta']);
-                            if ($fin < $ini) $fin += 86400;
-                            $horasTrabajadas = ($fin - $ini) / 3600;
+                            // Calcular el total de la línea basándose en duracion (Formato TIME)
+                            $duracionStr = $l['duracion'] ?? '00:00';
+                            $partesTiempo = explode(':', $duracionStr);
+                            $h = isset($partesTiempo[0]) ? (int)$partesTiempo[0] : 0;
+                            $m = isset($partesTiempo[1]) ? (int)$partesTiempo[1] : 0;
+                            
+                            $horasTrabajadas = $h + ($m / 60);
                             $precioHora = (float)($l['importe'] ?? 0);
                             $totalCalculado = $horasTrabajadas * $precioHora;
 
@@ -144,8 +153,9 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                                     <input type="hidden" name="lineas[<?php echo $idFila; ?>][empNombreCompleto]" value="<?php echo htmlspecialchars($nombreEmpleadoMostrado); ?>">
                                     <strong><?php echo htmlspecialchars($nombreEmpleadoMostrado); ?></strong>
                                 </td>
-                                <td><input type="time" name="lineas[<?php echo $idFila; ?>][horaDesde]" value="<?php echo substr($l['horaDesde'], 0, 5); ?>" required onchange="calcularTotalEmpleado(<?php echo $idFila; ?>)"></td>
-                                <td><input type="time" name="lineas[<?php echo $idFila; ?>][horaHasta]" value="<?php echo substr($l['horaHasta'], 0, 5); ?>" required onchange="calcularTotalEmpleado(<?php echo $idFila; ?>)"></td>
+                                <td>
+                                    <input type="time" name="lineas[<?php echo $idFila; ?>][duracion]" value="<?php echo substr($duracionStr, 0, 5); ?>" required onchange="calcularTotalEmpleado(<?php echo $idFila; ?>)">
+                                </td>
 
                                 <td>
                                     <div class="input-con-boton">
@@ -178,7 +188,7 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
 
                             <?php if ($tieneError): ?>
                                 <tr class="fila-error-mensaje" id="error_linea_<?php echo $idFila; ?>">
-                                    <td colspan="8">
+                                    <td colspan="7">
                                         <i class="fa-solid fa-circle-exclamation"></i> <?php echo $erroresLineas[$idFila]; ?>
                                     </td>
                                 </tr>
@@ -311,8 +321,7 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                                     <button type="button" class="btn-sm btn-editar" onclick="seleccionarCliente(<?php echo $cli['id']; ?>, '<?php echo htmlspecialchars(addslashes($cli['denominacion'] ?? $cli['razonSocial'])); ?>')">Seleccionar</button>
                                 </td>
                             </tr>
-                    <?php endforeach;
-                    endif; ?>
+                    <?php endforeach; endif; ?>
                 </tbody>
             </table>
         </div>
@@ -334,9 +343,8 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                 </thead>
                 <tbody id="cuerpo-tabla-centros">
                     <?php if (!empty($centros_actuales)): foreach ($centros_actuales as $cen):
-                            // Construcción unificada y segura del texto "Dirección (Localidad)"
                             $dir = !empty($cen['direccion']) ? $cen['direccion'] : (!empty($cen['denominacion']) ? $cen['denominacion'] : 'Sin dirección');
-                            $pob = $cen['poblado'] ?? 'aa';
+                            $pob = $cen['poblado'] ?? '';
                             $textoModal = !empty($pob) ? $dir . ' (' . $pob . ')' : $dir;
                             $textoSeguro = htmlspecialchars(addslashes($textoModal), ENT_QUOTES);
                     ?>
@@ -382,8 +390,7 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                                     <button type="button" class="btn-sm btn-editar" onclick="agregarLineaEmpleado(<?php echo $emp['id']; ?>, '<?php echo htmlspecialchars(addslashes($emp['nombre'] . ' ' . $emp['apellido1'])); ?>')">Seleccionar</button>
                                 </td>
                             </tr>
-                    <?php endforeach;
-                    endif; ?>
+                    <?php endforeach; endif; ?>
                 </tbody>
             </table>
         </div>
@@ -420,8 +427,7 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                                     <button type="button" class="btn-sm btn-editar" onclick="seleccionarVehiculo('<?php echo $denominacionJs; ?>', '<?php echo $denominacionJs; ?>')">Seleccionar</button>
                                 </td>
                             </tr>
-                    <?php endforeach;
-                    endif; ?>
+                    <?php endforeach; endif; ?>
                 </tbody>
             </table>
         </div>
@@ -552,7 +558,6 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                     const localidad = centro.poblado ? centro.poblado : '';
 
                     const textoCombinado = localidad ? `${direccion} (${localidad})` : direccion;
-                    // Escape fuerte para el onclick de JS
                     const nombreSeguro = textoCombinado.replace(/'/g, "\\'").replace(/"/g, "&quot;");
 
                     tbody.innerHTML += `
@@ -619,6 +624,7 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
         }
     }
 
+    // --- NUEVO: CÁLCULO DINÁMICO POR DURACIÓN ---
     function agregarLineaEmpleado(idEmpleado, nombreEmpleado) {
         contadorLineas++;
         const fila = document.createElement('tr');
@@ -630,8 +636,9 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
                 <input type="hidden" name="lineas[${contadorLineas}][empNombreCompleto]" value="${nombreEmpleado}">
                 <strong>${nombreEmpleado}</strong>
             </td>
-            <td><input type="time" name="lineas[${contadorLineas}][horaDesde]" required onchange="calcularTotalEmpleado(${contadorLineas})"></td>
-            <td><input type="time" name="lineas[${contadorLineas}][horaHasta]" required onchange="calcularTotalEmpleado(${contadorLineas})"></td>
+            <td>
+                <input type="time" name="lineas[${contadorLineas}][duracion]" required onchange="calcularTotalEmpleado(${contadorLineas})">
+            </td>
             
             <td>
                 <div class="input-con-boton">
@@ -696,29 +703,19 @@ $textoBoton = $esEdicion ? 'Actualizar Albarán' : 'Guardar Albarán';
         calcularTotalEmpleado(idFila);
     }
 
+    // Adaptado al nuevo input type="time" (duracion) 
     function calcularTotalEmpleado(idFila) {
-        const inputDesde = document.querySelector(`input[name="lineas[${idFila}][horaDesde]"]`);
-        const inputHasta = document.querySelector(`input[name="lineas[${idFila}][horaHasta]"]`);
+        const inputDuracion = document.querySelector(`input[name="lineas[${idFila}][duracion]"]`);
         const inputPrecio = document.querySelector(`input[name="lineas[${idFila}][importe]"]`);
         const celdaTotal = document.getElementById(`total_linea_${idFila}`);
 
-        if (inputDesde && inputHasta && inputPrecio && celdaTotal) {
-            const vDesde = inputDesde.value;
-            const vHasta = inputHasta.value;
+        if (inputDuracion && inputPrecio && celdaTotal) {
+            const vDuracion = inputDuracion.value;
             const vPrecio = parseFloat(inputPrecio.value) || 0;
 
-            if (vDesde && vHasta) {
-                let [hD, mD] = vDesde.split(':').map(Number);
-                let [hH, mH] = vHasta.split(':').map(Number);
-
-                let minDesde = (hD * 60) + mD;
-                let minHasta = (hH * 60) + mH;
-
-                if (minHasta < minDesde) {
-                    minHasta += 24 * 60; // Salto de medianoche
-                }
-
-                let horas = (minHasta - minDesde) / 60;
+            if (vDuracion) {
+                let [h, m] = vDuracion.split(':').map(Number);
+                let horas = h + (m / 60);
                 let total = horas * vPrecio;
 
                 celdaTotal.innerText = total.toFixed(2) + ' €';

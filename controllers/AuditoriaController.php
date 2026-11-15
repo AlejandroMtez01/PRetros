@@ -18,24 +18,25 @@ class AuditoriaController {
         $partes = $this->modelo->obtenerHorasPartes($idEmpresaActiva, $fechaInicio, $fechaFin);
         $albaranes = $this->modelo->obtenerHorasAlbaranes($idEmpresaActiva, $fechaInicio, $fechaFin);
 
-        // 1. Preparar las líneas calculando sus minutos totales
+        // 1. Preparar las líneas calculando sus minutos totales (MIXTO)
         foreach ($partes as &$p) {
+            // Los partes usan horaDesde y horaHasta
             $p['minutos_totales'] = $this->calcularDiferenciaMinutos($p['horaDesde'], $p['horaHasta']);
             $p['minutos_restantes'] = $p['minutos_totales'];
             $p['solapes'] = []; 
         }
         foreach ($albaranes as &$a) {
-            $a['minutos_totales'] = $this->calcularDiferenciaMinutos($a['horaDesde'], $a['horaHasta']);
+            // Los albaranes usan la nueva columna duracion
+            $a['minutos_totales'] = $this->duracionAMinutos($a['duracion'] ?? '00:00');
             $a['minutos_restantes'] = $a['minutos_totales'];
             $a['solapes'] = [];
         }
         unset($p, $a);
 
-        // 2. Cruzar líneas buscando solapamientos (Restricción total: Fecha, Empleado, Cliente, Puesto y Vehículo)
+        // 2. Cruzar líneas buscando coincidencias exactas por bloque de trabajo
         foreach ($partes as &$p) {
             foreach ($albaranes as &$a) {
                 
-                // Normalizamos textos para evitar que mayúsculas/minúsculas o espacios rompan el cruce
                 $mismoPuesto = trim(strtolower($p['categoriaProfesional'] ?? '')) === trim(strtolower($a['categoriaProfesional'] ?? ''));
                 $mismoVehiculo = trim(strtolower($p['vehiculoUtilizado'] ?? '')) === trim(strtolower($a['vehiculoUtilizado'] ?? ''));
 
@@ -43,43 +44,42 @@ class AuditoriaController {
                     $p['idEmpleado'] === $a['idEmpleado'] && 
                     $p['idCliente'] === $a['idCliente'] &&
                     $mismoPuesto && 
-                    $mismoVehiculo) {
+                    $mismoVehiculo && 
+                    $p['minutos_restantes'] > 0 && 
+                    $a['minutos_restantes'] > 0) {
                     
-                    $overlapMin = $this->calcularSolapamientoMinutos($p['horaDesde'], $p['horaHasta'], $a['horaDesde'], $a['horaHasta']);
+                    // Restamos la cantidad de minutos comunes entre ambas líneas
+                    $minutosACruzar = min($p['minutos_restantes'], $a['minutos_restantes']);
                     
-                    if ($overlapMin > 0) {
-                        $minutosARestar = min($overlapMin, $p['minutos_restantes'], $a['minutos_restantes']);
-                        
-                        if ($minutosARestar > 0) {
-                            $p['minutos_restantes'] -= $minutosARestar;
-                            $a['minutos_restantes'] -= $minutosARestar;
-                            $p['solapes'][] = "Albarán Nº {$a['numAlbaran']}";
-                            $a['solapes'][] = "Parte #{$p['idDocumento']}";
-                        }
+                    if ($minutosACruzar > 0) {
+                        $p['minutos_restantes'] -= $minutosACruzar;
+                        $a['minutos_restantes'] -= $minutosACruzar;
+                        $p['solapes'][] = "Albarán Nº {$a['numAlbaran']}";
+                        $a['solapes'][] = "Parte #{$p['idDocumento']}";
                     }
                 }
             }
         }
         unset($p, $a);
 
-        // 3. Generar Inconsistencias con alta precisión
+        // 3. Generar Inconsistencias (Aquellas líneas a las que les sobren minutos por cruzar)
         $inconsistencias = [];
 
-        // A. PARTES (Faltan por facturar o el puesto/vehículo no cuadra)
+        // A. PARTES (Se ha reportado tiempo que no se ha facturado)
         foreach ($partes as $p) {
             if ($p['minutos_restantes'] > 2) { 
                 $faltan = $this->formatearMinutos($p['minutos_restantes']);
                 $total = $this->formatearMinutos($p['minutos_totales']);
-                $horario = substr($p['horaDesde'], 0, 5) . ' a ' . substr($p['horaHasta'], 0, 5);
+                $horario = substr($p['horaDesde'], 0, 5) . ' a ' . substr($p['horaHasta'], 0, 5); // Formato clásico para Partes
                 $vehiculo = !empty($p['vehiculoUtilizado']) ? " [{$p['vehiculoUtilizado']}]" : "";
                 $puesto = $p['categoriaProfesional'] ?? 'Sin Categoría';
 
                 $inconsistencias[] = [
                     'tipo' => 'warning',
-                    'alerta' => 'NECESITA ALBARÁN',
-                    'linea_horario' => $horario,
+                    'alerta' => 'FALTA FACTURAR',
+                    'linea_horario' => "Horario: " . $horario,
                     'linea_detalle' => "{$puesto}{$vehiculo}",
-                    'razon' => "Se ha incluido en (Parte), pero no ha sido facturado (Albarán).",
+                    'razon' => "El empleado trabajó este tiempo (Parte), pero faltan horas por facturar en el Albarán.",
                     'pendiente' => $faltan,
                     'total_original' => $total,
                     'solapes' => array_unique($p['solapes']),
@@ -93,21 +93,21 @@ class AuditoriaController {
             }
         }
 
-        // B. ALBARANES (Facturadas sin justificar o con puesto/vehículo distinto)
+        // B. ALBARANES (Se ha facturado más tiempo del que se reportó en los partes)
         foreach ($albaranes as $a) {
             if ($a['minutos_restantes'] > 2) {
                 $sobran = $this->formatearMinutos($a['minutos_restantes']);
                 $total = $this->formatearMinutos($a['minutos_totales']);
-                $horario = substr($a['horaDesde'], 0, 5) . ' a ' . substr($a['horaHasta'], 0, 5);
+                $horario = $this->formatearDuracionStr($a['duracion']); // Formato duración para Albaranes
                 $vehiculo = !empty($a['vehiculoUtilizado']) ? " [{$a['vehiculoUtilizado']}]" : "";
                 $puesto = $a['categoriaProfesional'] ?? 'Sin Categoría';
 
                 $inconsistencias[] = [
                     'tipo' => 'danger',
-                    'alerta' => 'NECESITA PARTE',
-                    'linea_horario' => $horario,
+                    'alerta' => 'EXCESO DE FACTURACIÓN',
+                    'linea_horario' => "Duración facturada: " . $horario,
                     'linea_detalle' => "{$puesto}{$vehiculo}",
-                    'razon' => "Se ha facturado el importe (Albarán), pero no ha sido reflejado en un (Parte).",
+                    'razon' => "Se ha facturado este tiempo (Albarán), pero no hay horas suficientes que lo justifiquen en el Parte.",
                     'pendiente' => $sobran,
                     'total_original' => $total,
                     'solapes' => array_unique($a['solapes']),
@@ -129,35 +129,33 @@ class AuditoriaController {
         require_once '../views/layout/master.php';
     }
 
+    // Funciones auxiliares para trabajar con duraciones y franjas
     private function calcularDiferenciaMinutos($inicio, $fin) {
         $s = strtotime($inicio);
         $e = strtotime($fin);
-        if ($e <= $s) $e += 86400; 
+        if ($e <= $s) $e += 86400; // Cruce de medianoche
         return floor(($e - $s) / 60);
     }
 
-    private function calcularSolapamientoMinutos($inicio1, $fin1, $inicio2, $fin2) {
-        $s1 = strtotime($inicio1); 
-        $e1 = strtotime($fin1); 
-        if ($e1 <= $s1) $e1 += 86400;
-
-        $s2 = strtotime($inicio2); 
-        $e2 = strtotime($fin2); 
-        if ($e2 <= $s2) $e2 += 86400;
-
-        $maxStart = max($s1, $s2);
-        $minEnd = min($e1, $e2);
-
-        if ($maxStart < $minEnd) {
-            return floor(($minEnd - $maxStart) / 60);
-        }
-        return 0;
+    private function duracionAMinutos($duracion) {
+        $partes = explode(':', $duracion);
+        $h = isset($partes[0]) ? (int)$partes[0] : 0;
+        $m = isset($partes[1]) ? (int)$partes[1] : 0;
+        return ($h * 60) + $m;
+    }
+    
+    private function formatearDuracionStr($duracion) {
+        if (empty($duracion)) return '00h 00m';
+        $partes = explode(':', $duracion);
+        $h = isset($partes[0]) ? $partes[0] : '00';
+        $m = isset($partes[1]) ? $partes[1] : '00';
+        return "{$h}h {$m}m";
     }
 
     private function formatearMinutos($minutos_totales) {
         $horas = floor($minutos_totales / 60);
         $minutos = $minutos_totales % 60;
-        return $horas . 'h ' . ($minutos > 0 ? $minutos . 'm' : '');
+        return $horas . 'h ' . ($minutos > 0 ? $minutos . 'm' : '00m');
     }
 }
 ?>

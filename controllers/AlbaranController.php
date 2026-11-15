@@ -297,16 +297,12 @@ class AlbaranController
     private function validarLineas($lineas, $fecha, $idAlbaranActual = 0)
     {
         if (session_status() === PHP_SESSION_NONE) { session_start(); }
-        $idEmpresaActiva = $_SESSION['idEmpresa'] ?? 0;
         $erroresLineas = [];
-        $empleadosEnMemoria = []; 
 
         foreach ($lineas as $i => $l) {
-            if (empty($l['horaDesde']) || empty($l['horaHasta'])) {
-                $erroresLineas[$i] = "Las horas de inicio y fin son obligatorias."; continue;
-            }
-            if (strtotime($l['horaHasta']) <= strtotime($l['horaDesde'])) {
-                $erroresLineas[$i] = "La hora 'Hasta' debe ser mayor a la hora 'Desde'."; continue;
+            // Validamos que la duración exista y no sea cero
+            if (empty($l['duracion']) || $l['duracion'] === '00:00' || $l['duracion'] === '00:00:00') {
+                $erroresLineas[$i] = "La duración es obligatoria y debe ser mayor a 0."; continue;
             }
             if (empty($l['categoriaProfesional'])) {
                 $erroresLineas[$i] = "Debe seleccionar una Categoría o Puesto."; continue;
@@ -316,40 +312,6 @@ class AlbaranController
             }
             if (!isset($l['importe']) || !is_numeric($l['importe']) || $l['importe'] < 0) {
                 $erroresLineas[$i] = "El importe debe ser numérico y mayor o igual a 0."; continue;
-            }
-
-            $idEmp = $l['idEmpleado'];
-            $horaDesdeStr = substr($l['horaDesde'], 0, 5);
-            $horaHastaStr = substr($l['horaHasta'], 0, 5);
-            $horaDesdeTs = strtotime($horaDesdeStr);
-            $horaHastaTs = strtotime($horaHastaStr);
-
-            $sqlSolapamiento = "SELECT a.numAlbaran FROM lineasAlbaran la INNER JOIN Albaranes a ON la.idAlbaran = a.id WHERE la.idEmpleado = ? AND a.fecha = ? AND a.idEmpresa = ? AND la.horaDesde < ? AND la.horaHasta > ? AND a.id != ?";
-            $stmtSolapamiento = $this->conexion->prepare($sqlSolapamiento);
-
-            $solapamientoInterno = false;
-            if (isset($empleadosEnMemoria[$idEmp])) {
-                foreach ($empleadosEnMemoria[$idEmp] as $tramo) {
-                    if ($horaDesdeTs < $tramo['hasta'] && $horaHastaTs > $tramo['desde']) {
-                        $erroresLineas[$i] = "Horario solapado con otra línea de este mismo albarán.";
-                        $solapamientoInterno = true; break;
-                    }
-                }
-            }
-            if ($solapamientoInterno) continue;
-
-            $empleadosEnMemoria[$idEmp][] = ['desde' => $horaDesdeTs, 'hasta' => $horaHastaTs];
-
-            if ($stmtSolapamiento && !empty($idEmp)) {
-                $stmtSolapamiento->bind_param("isissi", $idEmp, $fecha, $idEmpresaActiva, $horaHastaStr, $horaDesdeStr, $idAlbaranActual);
-                $stmtSolapamiento->execute();
-                $resultadoSolapamiento = $stmtSolapamiento->get_result();
-
-                if ($resultadoSolapamiento->num_rows > 0) {
-                    $albaranConflicto = $resultadoSolapamiento->fetch_assoc();
-                    $erroresLineas[$i] = "El empleado ya está trabajando en ese horario (Albarán " . htmlspecialchars($albaranConflicto['numAlbaran']) . ").";
-                    continue;
-                }
             }
         }
         return $erroresLineas;
@@ -378,6 +340,7 @@ class AlbaranController
         }
         return [];
     }
+
     public function obtenerCentrosPorCliente()
     {
         $idCliente = $_GET['idCliente'] ?? 0;
