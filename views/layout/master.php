@@ -1,15 +1,84 @@
+<?php
+// Detectar si estamos en el entorno de Preproducción por el nombre de la carpeta
+$es_preproduccion = (stripos(__DIR__, 'PRetros_pre') !== false);
+
+// Clases dinámicas para el <body>
+$clases_body = [];
+if (isset($_SESSION['menu_oculto']) && $_SESSION['menu_oculto'] === true) {
+    $clases_body[] = 'menu-oculto';
+}
+if ($es_preproduccion) {
+    $clases_body[] = 'es-preproduccion';
+}
+$clase_body_str = implode(' ', $clases_body);
+?>
 <!DOCTYPE html>
 <html lang="es">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ERP Remediación de Aguas y Suelos</title>
+    <title><?php echo $es_preproduccion ? '[PRE] ' : ''; ?>ERP Remediación de Aguas y Suelos</title>
     <link rel="stylesheet" href="../../css/main.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
-    <!-- ESTILOS DEL SELECTOR DE EMPRESA Y MENÚ COLAPSABLE -->
+    <!-- ESTILOS DEL BANNER PREPRODUCCIÓN, SELECTOR DE EMPRESA Y MENÚ COLAPSABLE -->
     <style>
+        /* ========================================== */
+        /* BANNER DE PREPRODUCCIÓN                    */
+        /* ========================================== */
+        .banner-preproduccion {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 34px;
+            background: repeating-linear-gradient(
+                -45deg,
+                #d97706,
+                #d97706 12px,
+                #b45309 12px,
+                #b45309 24px
+            );
+            color: #ffffff;
+            font-size: 0.82rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            z-index: 2000;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+        }
+
+        /* Desplazamos la interfaz hacia abajo cuando el banner está activo */
+        body.es-preproduccion {
+            padding-top: 34px;
+        }
+
+        body.es-preproduccion .sidebar {
+            top: 34px;
+            height: calc(100vh - 34px);
+        }
+
+        body.es-preproduccion .btn-toggle-menu {
+            top: 54px; /* 20px originales + 34px del banner */
+        }
+
+        @media print {
+            .banner-preproduccion {
+                display: none !important;
+            }
+            body.es-preproduccion {
+                padding-top: 0 !important;
+            }
+        }
+
+        /* ========================================== */
+        /* SELECTOR DE EMPRESA                        */
+        /* ========================================== */
         .selector-contexto-empresa {
             padding: 15px 20px;
             border-bottom: 1px solid rgba(255, 255, 255, 0.05);
@@ -80,43 +149,9 @@
             border-radius: 6px;
         }
 
-        .sidebar {
-            transition: transform 0.6s ease-in-out;
-            z-index: 1000;
-        }
-
-        .contenido-principal {
-            /* Añadimos transición también para el ancho y ancho máximo */
-            transition: margin-left 0.6s ease-in-out, width 0.6s ease-in-out, max-width 0.6s ease-in-out;
-        }
-
-        .btn-toggle-menu {
-            position: fixed;
-            top: 20px;
-            left: 260px;
-            background-color: #0f4c81;
-            color: white;
-            border: none;
-            border-radius: 0 8px 8px 0;
-            width: 35px;
-            height: 45px;
-            cursor: pointer;
-            z-index: 1001;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: left 0.6s ease-in-out, background-color 0.4s;
-            box-shadow: 2px 0 5px rgba(0, 0, 0, 0.2);
-        }
-
-        .btn-toggle-menu:hover {
-            background-color: #334155;
-        }
-
         /* ========================================== */
         /* ESTILOS PARA OCULTAR/MOSTRAR EL MENÚ       */
         /* ========================================== */
-
         .sidebar {
             transition: all 0.3s ease-in-out;
             z-index: 1000;
@@ -138,7 +173,6 @@
             position: fixed;
             top: 20px;
             left: 260px;
-            /* Ajusta este valor si tu sidebar mide distinto (ej. 250px o 300px) */
             background-color: #0f4c81;
             color: white;
             border: none;
@@ -159,12 +193,9 @@
         }
 
         /* --- ESTADOS CUANDO EL MENÚ ESTÁ OCULTO --- */
-
         body.menu-oculto .sidebar {
             transform: translateX(-100%);
-            /* CLAVE: Esto elimina el "hueco" fantasma que dejaba el menú al ocultarse */
             margin-left: -260px;
-            /* Debe coincidir con el ancho de tu sidebar */
         }
 
         body.menu-oculto .btn-toggle-menu {
@@ -175,10 +206,8 @@
             margin-left: 0 !important;
             width: 100% !important;
             flex-grow: 1 !important;
-            /* Si usas Flexbox, esto fuerza a ocupar el 100% */
         }
 
-        /* CLAVE: Destruimos el límite de ancho para que se estire al máximo */
         body.menu-oculto .contenedor-albaran,
         body.menu-oculto .contenedor-tabla,
         body.menu-oculto .panel-filtros,
@@ -190,14 +219,14 @@
     </style>
 </head>
 
-<body>
+<body class="<?php echo $clase_body_str; ?>">
 
-    <?php
-    // Comprobamos si en sesión el menú está marcado como oculto
-    $clase_menu = (isset($_SESSION['menu_oculto']) && $_SESSION['menu_oculto'] === true) ? 'menu-oculto' : '';
-    ?>
-
-    <body class="<?php echo $clase_menu; ?>"></body>
+    <?php if ($es_preproduccion): ?>
+        <div class="banner-preproduccion">
+            <i class="fa-solid fa-flask"></i>
+            <span>Entorno de Preproducción — Los datos aquí modificados no afectan a Producción</span>
+        </div>
+    <?php endif; ?>
 
     <!-- Botón Flotante para ocultar/mostrar menú -->
     <button id="toggleMenuBtn" class="btn-toggle-menu" aria-label="Ocultar/Mostrar menú">
@@ -277,9 +306,6 @@
         require_once $contenido_vista;
         ?>
     </main>
-
-    <!-- SCRIPT PARA GESTIONAR EL BOTÓN DEL MENÚ -->
-   
 
     <!-- SCRIPT PARA GESTIONAR EL BOTÓN DEL MENÚ Y GUARDAR SESIÓN -->
     <script>
